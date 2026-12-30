@@ -101,6 +101,32 @@ void testToolbox() {
     const char malformed[] = R"({"requires_reboot": true)";
     assert(!ounce::parsePluginToolbox(malformed, sizeof(malformed) - 1, &toolbox));
     assert(!toolbox.requires_reboot && toolbox.load_priority == 50);
+
+    // "donor" names a title by module name or by program ID. Anything else
+    // keeps the default, which is the bsdsocket program.
+    const char donor_name[] = R"({"donor": "usb.gen2"})";
+    assert(ounce::parsePluginToolbox(donor_name, sizeof(donor_name) - 1, &toolbox));
+    assert(toolbox.donor_program == 0x0400000000000006ull);
+
+    const char donor_id[] = R"({"donor": "0400000000000019"})";
+    assert(ounce::parsePluginToolbox(donor_id, sizeof(donor_id) - 1, &toolbox));
+    assert(toolbox.donor_program == 0x0400000000000019ull);
+
+    const char donor_unknown[] = R"({"donor": "no-such-title"})";
+    assert(ounce::parsePluginToolbox(donor_unknown, sizeof(donor_unknown) - 1, &toolbox));
+    assert(toolbox.donor_program == 0);
+
+    const char donor_zero[] = R"({"donor": "0000000000000000"})";
+    assert(ounce::parsePluginToolbox(donor_zero, sizeof(donor_zero) - 1, &toolbox));
+    assert(toolbox.donor_program == 0);
+
+    const char donor_wrong_type[] = R"({"donor": 6})";
+    assert(ounce::parsePluginToolbox(donor_wrong_type, sizeof(donor_wrong_type) - 1, &toolbox));
+    assert(toolbox.donor_program == 0);
+
+    const char donor_absent[] = "{}";
+    assert(ounce::parsePluginToolbox(donor_absent, sizeof(donor_absent) - 1, &toolbox));
+    assert(toolbox.donor_program == 0);
 }
 
 void testGameModuleFolder() {

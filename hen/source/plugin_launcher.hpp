@@ -153,7 +153,9 @@ class PluginLauncher {
     ExitRequestCall** findExitRequest(u64 process);
     void releaseExitRequest(ExitRequestCall** link, Handle* out_control);
     Result startNewProcess();
-    Result startNewProcessOn(bool multicore, bool* out_retry);
+    Result startNewProcessOn(u64 target_program, bool broker, bool* out_retry);
+    bool isPluginProgram(u64 program) const;
+    void recordDonorProgram(u64 program);
     Result startProcess(u64 process);
     Result launchProcess(u64 program_id, bool signal_crash, u64* out_process);
     Result parkAndLaunch(GameMemory& memory, GameMount& mount, LaunchCall& call,
@@ -181,6 +183,18 @@ class PluginLauncher {
     // Too large for the thread's stack.
     SignedPolicy policy_ = {};
     SignedPolicy multicore_policy_ = {};
+    /// The program the next start launches under with the handoff broker: the
+    /// donor title from toolbox.json, or the bsdsocket program. Zero starts
+    /// the plugin under program_id_, on one core, with mig:usr.
+    u64 broker_program_ = 0;
+    /// A donor title's signed policy, read again for each start.
+    SignedPolicy donor_policy_ = {};
+    /// Donor titles that plugins were started under. stopPlugins also ends the
+    /// processes of these titles. Past MaxDonorPrograms, a title is not swept,
+    /// but its plugins are still ended through their own handles.
+    static constexpr u32 MaxDonorPrograms = 16;
+    u64 donor_programs_[MaxDonorPrograms] = {};
+    u32 donor_program_count_ = 0;
     char executable_path_[FS_MAX_PATH] = {};
     char package_path_[FS_MAX_PATH] = {};
     char package_name_[FS_MAX_PATH] = {};

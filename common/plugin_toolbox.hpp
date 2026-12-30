@@ -33,6 +33,10 @@ struct PluginToolbox {
     bool requires_reboot = false;
     /// Lower values start first. Ties are ordered by name.
     int32_t load_priority = 50;
+    /// The program the plugin runs under, from "donor": a title's 16-digit
+    /// program ID, or a module name from DonorTitles. Zero keeps the default,
+    /// the bsdsocket program (all cores).
+    uint64_t donor_program = 0;
 };
 
 constexpr size_t MaxToolboxSize = 1024;
@@ -146,6 +150,110 @@ inline bool readInteger(const char* word, size_t length, int32_t* out) {
     return true;
 }
 
+/// Titles that "donor" accepts by module name: the System Modules of the
+/// Switch 2 firmware, except fs and boot2. Any other title can be named by its
+/// program ID.
+struct DonorTitle {
+    const char* name;
+    uint64_t program_id;
+};
+
+constexpr DonorTitle DonorTitles[] = {
+    {"usb.gen2", 0x0400000000000006ull},
+    {"settings", 0x0400000000000009ull},
+    {"Bus", 0x040000000000000aull},
+    {"bluetooth.autog", 0x040000000000000bull},
+    {"bcat", 0x040000000000000cull},
+    {"friends", 0x040000000000000eull},
+    {"nifm", 0x040000000000000full},
+    {"ptm.prod", 0x0400000000000010ull},
+    {"bsdsocket", 0x0400000000000012ull},
+    {"hid", 0x0400000000000013ull},
+    {"audio", 0x0400000000000014ull},
+    {"LogManager", 0x0400000000000015ull},
+    {"wlan.autogen", 0x0400000000000016ull},
+    {"ldn", 0x0400000000000018ull},
+    {"nvservices", 0x0400000000000019ull},
+    {"pcv", 0x040000000000001aull},
+    {"capmtp", 0x040000000000001bull},
+    {"pcie", 0x040000000000001dull},
+    {"account", 0x040000000000001eull},
+    {"ns", 0x040000000000001full},
+    {"nfc", 0x0400000000000020ull},
+    {"psc", 0x0400000000000021ull},
+    {"capsrv", 0x0400000000000022ull},
+    {"am", 0x0400000000000023ull},
+    {"ssl", 0x0400000000000024ull},
+    {"nim", 0x0400000000000025ull},
+    {"erpt", 0x040000000000002bull},
+    {"pctl", 0x040000000000002eull},
+    {"npns", 0x040000000000002full},
+    {"eupld", 0x0400000000000030ull},
+    {"glue", 0x0400000000000031ull},
+    {"eclct", 0x0400000000000032ull},
+    {"es", 0x0400000000000033ull},
+    {"fatal", 0x0400000000000034ull},
+    {"grc", 0x0400000000000035ull},
+    {"creport", 0x0400000000000036ull},
+    {"ro", 0x0400000000000037ull},
+    {"sdb", 0x0400000000000039ull},
+    {"migration", 0x040000000000003aull},
+    {"jpegdec", 0x040000000000003cull},
+    {"olsc", 0x040000000000003eull},
+    {"pgl", 0x0400000000000042ull},
+    {"omm", 0x0400000000000045ull},
+    {"eth", 0x0400000000000046ull},
+    {"imf", 0x0400000000000047ull},
+    {"chat", 0x040000000000004aull},
+    {"lrp", 0x040000000000004dull},
+    {"nvkernel", 0x040000000000004full},
+    {"ngc", 0x0400000000000050ull},
+    {"cmptldr", 0x0400000000000052ull},
+    {"gc", 0x0400000000000062ull},
+    {"vi2.autogen", 0x0400000000000063ull},
+    {"host1x", 0x0400000000000065ull},
+    {"camera.autogen", 0x0400000000000070ull},
+    {"capsrv2", 0x0400000000000071ull},
+    {"adraw", 0x0400000000000072ull},
+    {"gsvm", 0x0400000000000080ull},
+    {"gsv1", 0x0400000000000081ull},
+    {"gsv3", 0x0400000000000083ull},
+    {"gsv4", 0x0400000000000084ull},
+    {"speech", 0x0400000000000088ull},
+    {"sdcard", 0x0400000000000089ull},
+    {"tsec.autogen", 0x040000000000008dull},
+};
+
+/// The program ID that a "donor" value names: 16 hex digits, or a module name
+/// from DonorTitles. False for anything else, including zero.
+inline bool readDonorProgram(const char* text, size_t length, uint64_t* out) {
+    if (length == 16) {
+        uint64_t value = 0;
+        for (size_t index = 0; index < length; index++) {
+            const char c = text[index];
+            if (c >= '0' && c <= '9') {
+                value = value * 16 + static_cast<uint64_t>(c - '0');
+            } else if (c >= 'a' && c <= 'f') {
+                value = value * 16 + static_cast<uint64_t>(c - 'a' + 10);
+            } else if (c >= 'A' && c <= 'F') {
+                value = value * 16 + static_cast<uint64_t>(c - 'A' + 10);
+            } else {
+                return false;
+            }
+        }
+        if (!value) return false;
+        *out = value;
+        return true;
+    }
+    for (const DonorTitle& title : DonorTitles) {
+        if (sameText(text, length, title.name)) {
+            *out = title.program_id;
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace toolbox
 
 /// Parses toolbox.json into *out. On malformed input, returns false and
@@ -169,6 +277,8 @@ inline bool parsePluginToolbox(const char* text, size_t size, PluginToolbox* out
                 const char* value;
                 size_t length;
                 if (!readString(cursor, &value, &length)) return false;
+                if (sameText(key, key_length, "donor"))
+                    readDonorProgram(value, length, &read.donor_program);
             } else if (*cursor.at == '{' || *cursor.at == '[') {
                 if (!skipNested(cursor)) return false;
             } else {

@@ -104,6 +104,14 @@ starts the plugin. `toolbox.json` is optional:
   start in name order, ignoring case.
 - `requires_reboot`: marks a static module for tools that manage
   sysmodules. kaiHEN does not use it.
+- `donor`: the title the plugin runs under, by its System Modules name (for
+  example `usb.gen2`, `nvservices` or `pcie`; the names are in
+  `common/plugin_toolbox.hpp`) or by a 16-digit program ID. The title's signed
+  policy decides what the plugin may map, such as the MMIO ranges that a fuse
+  read needs. This needs LayeredFS: without it, the plugin starts on one core
+  under HEN's program, as a plugin does without the handoff broker. A value that
+  names no title, or HEN's own program, is ignored. When `donor` is not set, the
+  plugin runs under the bsdsocket program described below.
 
 Missing keys, and keys with the wrong type, keep the defaults shown above. A
 file that is not a single JSON object, or is larger than 1 KiB, uses all
@@ -111,7 +119,7 @@ defaults. (An `auto_start` key, read by earlier builds, is ignored.)
 
 Every plugin may use all 8 CPU cores (`0..7`). There is no setting for it: a
 plugin decides by the cores that it gives its threads, and one that names none
-stays on the default core. HEN starts it as the System Pool `bsdsocket` program
+stays on the default core. Unless `donor` names a title, HEN starts it as the System Pool `bsdsocket` program
 (`0400000000000012`), which also allows `svcCreateSharedMemory` (`0x50`) and
 `svcMapTransferMemory` (`0x51`). Two things to know:
 

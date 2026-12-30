@@ -9,3 +9,5 @@
 /sdout.zip
 .DS_Store
 dist/
+/plugins/mmio/*.log
+/tests/mmio/*.log

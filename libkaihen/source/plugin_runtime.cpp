@@ -28,7 +28,10 @@ namespace {
 using ounce::closeHandle;
 
 constexpr u32 MigrationServiceSpace = 1;
-constexpr u64 MulticoreProgramId = 0x0400000000000012ull;
+/// HEN's program, which is also the program of every single-core plugin. Only
+/// it can register mig:usr; a plugin under any other program gets its handles
+/// through FS's broker.
+constexpr u64 MigrationProgramId = 0x040000000000003aull;
 constexpr u64 ReleaseTimeoutNs = 5000000000ull;
 
 /// The handles that the plugin keeps from the bootstrap's AdoptHandles.
@@ -265,7 +268,7 @@ Result pluginRuntimeInitialize(Handle* out_ready_event) {
     u64 program_id = 0;
     const bool use_fs_broker =
         R_SUCCEEDED(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) &&
-        program_id == MulticoreProgramId;
+        program_id != MigrationProgramId;
 
     Result rc = smInitialize();
     if (R_FAILED(rc))
