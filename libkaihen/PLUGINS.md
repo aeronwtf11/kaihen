@@ -202,13 +202,19 @@ plugin, HEN asks `pm:dmnt` whether each listed process still exists and stops
 listing the ones that have exited. It also stops listing a plugin whose
 control session is closed when it is opened.
 
+The handoff request has three copy handles: the SM session, the FS root and
+a session with HEN, which HEN opens for each plugin it starts. HEN serves the
+server ends from 16 slots, so a start fails when none is free. The plugin reads
+its session with `pluginRuntimeHen()`. Runtime version 3 added this handle. A
+version 2 runtime rejects the request, so plugins built against it must be
+built again.
+
 The handoff reply always has three handles: the release event, the ready
 event and the control session's client end, which is `INVALID_HANDLE` for a
 plugin without a service (the kernel passes it through unchanged). Its data
 is the runtime version, `PluginRuntimeVersion` in `source/plugin_startup.h`. The
 first runtime sent a 0/1 "publishes a service" flag in that word and a third
-handle only for 1; the bootstrap still accepts that reply, so plugins built
-with the earlier devkit keep working.
+handle only for 1; the bootstrap still accepts that reply.
 
 `pluginServiceStart` runs a scalar CMIF command server on that session. A
 control thread answers HEN's session requests and never runs plugin code, so
@@ -231,6 +237,12 @@ control session for each open; the plugin creates a new session pair and
 returns the client end. Callers do not share one plugin session. HEN closes
 its control-session copy at exit; the plugin owns its server end until
 `pluginRuntimeExit`. These new commands require protocol version 6.
+
+A plugin's session with HEN answers the plugin list (`henGetPluginCount`,
+`henGetPluginName`), `henOpenPlugin` and the status queries. Its other commands
+fail with BadInput, so a plugin cannot run a plugin action, reload HEN or read
+a process handle. To reach a plugin under another donor, a plugin opens it on
+its own session, for example `henOpenPlugin(pluginRuntimeHen(), "mmio-vi2", ...)`.
 
 Plugins link `-lounce_core`, libounce without mimalloc, and keep newlib's
 malloc.

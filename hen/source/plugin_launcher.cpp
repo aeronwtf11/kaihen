@@ -19,6 +19,7 @@
 #include <new>
 #include <switch/arm/counter.h>
 #include "plugin_launcher.hpp"
+#include "plugin_sessions.hpp"
 #include "log.hpp"
 #include "plugin_image.hpp"
 #include "../../common/code_mount_request.hpp"
@@ -119,6 +120,8 @@ struct PluginLauncher::HandoffCall {
     /// the plugin through FS's broker instead of SM's mig:usr.
     bool use_broker = false;
     Handle session = INVALID_HANDLE;
+    /// The plugin's session with HEN. Its client end is copied to the plugin.
+    Handle plugin_hen = INVALID_HANDLE;
     Handle hen_session = INVALID_HANDLE;
     Result result = 0;
     Handle release = INVALID_HANDLE;
@@ -650,7 +653,7 @@ Result PluginLauncher::adoptPlugin(HandoffCall& call) {
     if (R_SUCCEEDED(rc)) {
         Service plugin = {};
         serviceCreate(&plugin, call.session);
-        rc = pluginAdoptHandles(&plugin, plugin_sm, plugin_root,
+        rc = pluginAdoptHandles(&plugin, plugin_sm, plugin_root, call.plugin_hen,
                                 &call.release, &call.ready, &call.control);
     }
     ounce::closeHandle(&plugin_sm);
@@ -733,20 +736,27 @@ Result PluginLauncher::startThreadAndHandOff(HandoffCall** call_link, u64 proces
 /// running without its service.
 Result PluginLauncher::handOff(u64 process, Handle broker_client, bool* out_adopted) {
     mark(HenPluginStage_Handoff);
-    auto* allocated = new (std::nothrow) HandoffCall;
-    if (!allocated) {
+    // The plugin's session with HEN, served from a slot of its own.
+    Handle plugin_hen = INVALID_HANDLE;
+    Result open_rc = plugin_sessions_->open(&plugin_hen);
+    auto* allocated = R_SUCCEEDED(open_rc) ? new (std::nothrow) HandoffCall : nullptr;
+    if (R_SUCCEEDED(open_rc) && !allocated)
+        open_rc = MAKERESULT(Module_Libnx, LibnxError_OutOfMemory);
+    if (R_FAILED(open_rc)) {
         if (broker_client != INVALID_HANDLE) {
             pluginCancelHandoff(fs_root_);
             svcCloseHandle(broker_client);
         }
-        return MAKERESULT(Module_Libnx, LibnxError_OutOfMemory);
+        return open_rc;
     }
+    allocated->plugin_hen = plugin_hen;
     allocated->transfer = adoptPlugin;
     allocated->use_broker = broker_client != INVALID_HANDLE;
     allocated->session = broker_client;
     Result rc = startThreadAndHandOff(&allocated, process);
     if (!allocated) return rc;
     HandoffCall& call = *allocated;
+    ounce::closeHandle(&call.plugin_hen);
     if (call.use_broker) {
         // Ensure no handle lingers in FS if handoff failed before TakeHandoff.
         ounce::closeHandle(&call.session);

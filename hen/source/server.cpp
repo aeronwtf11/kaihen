@@ -108,6 +108,7 @@ HenServer::~HenServer() {
 }
 
 Result HenServer::initialize() {
+    launcher_.setPluginSessions(&plugin_sessions_);
     status_.protocol_version = HEN_PROTOCOL_VERSION;
     Result rc = svcGetProcessId(&status_.process_id, CUR_PROCESS_HANDLE);
     if (R_SUCCEEDED(rc)) {
@@ -189,6 +190,13 @@ void HenServer::collectWaits(WaitList& waits) const {
             waits.handles[waits.count++] = homebrew_sessions_[index];
         }
     }
+    for (u32 index = 0; index < PluginSessions::Count && !old_hen_process_; index++) {
+        const Handle handle = plugin_sessions_.get(index);
+        if (handle != INVALID_HANDLE) {
+            waits.sessions[waits.count] = {SessionKind::Plugin, index};
+            waits.handles[waits.count++] = handle;
+        }
+    }
 }
 
 /// Advances plugin actions, LayeredFS and game arming between incoming
@@ -259,7 +267,10 @@ Result HenServer::serveSession(SessionRef session) {
     const u32 num_copy_handles = reply.copy_handle != INVALID_HANDLE ? 1 : 0;
     ounce::writeReply(message, reply.result, reply.data, reply.data_size,
                       &reply.copy_handle, num_copy_handles);
-    const Result rc = ounce::sendReply(sessionHandle(session));
+    const Handle handle = session.kind == SessionKind::Plugin
+        ? plugin_sessions_.get(session.index)
+        : sessionHandle(session);
+    const Result rc = ounce::sendReply(handle);
     if (reply.close_copy_after_send) {
         ounce::closeHandle(&reply.copy_handle);
     }
@@ -276,6 +287,11 @@ Handle& HenServer::sessionHandle(SessionRef session) {
 }
 
 void HenServer::closeSession(SessionRef session) {
+    if (session.kind == SessionKind::Plugin) {
+        Handle handle = plugin_sessions_.take(session.index);
+        ounce::closeHandle(&handle);
+        return;
+    }
     ounce::closeHandle(&sessionHandle(session));
     if (session.kind != SessionKind::Homebrew) {
         return;
@@ -326,6 +342,18 @@ HenServer::ReceivedRequest HenServer::receiveRequest() const {
     return request;
 }
 
+/// The commands that a plugin's session answers: the plugin list and OpenPlugin.
+static bool isPluginCommand(u32 command_id) {
+    switch (command_id) {
+    case HenHomebrewCommand_GetPluginCount:
+    case HenHomebrewCommand_GetPluginName:
+    case HenHomebrewCommand_OpenPlugin:
+        return true;
+    default:
+        return false;
+    }
+}
+
 /// Answers a request. The status commands answer on both kinds of session;
 /// the others on one kind only. Anything else is BadInput.
 HenServer::CommandReply HenServer::serveRequest(const ReceivedRequest& request,
@@ -373,6 +401,10 @@ HenServer::CommandReply HenServer::serveRequest(const ReceivedRequest& request,
 
     if (session.kind == SessionKind::Control) {
         serveControlCommand(request, reply);
+    } else if (session.kind == SessionKind::Plugin) {
+        if (isPluginCommand(request.command_id)) {
+            serveHomebrewCommand(request, session.index, reply);
+        }
     } else {
         serveHomebrewCommand(request, session.index, reply);
     }
@@ -460,6 +492,13 @@ void HenServer::serveControlCommand(const ReceivedRequest& request, CommandReply
         // A plugin's FS root: a session of its own, not HEN's root.
         if (!copies && fs_root_ != INVALID_HANDLE) {
             reply.result = cmifCloneCurrentObject(fs_root_, &reply.copy_handle);
+            reply.close_copy_after_send = R_SUCCEEDED(reply.result);
+        }
+        break;
+    case HenControlCommand_CreatePluginSession:
+        // A plugin's session with HEN, which opens the other plugins.
+        if (!copies) {
+            reply.result = plugin_sessions_.open(&reply.copy_handle);
             reply.close_copy_after_send = R_SUCCEEDED(reply.result);
         }
         break;

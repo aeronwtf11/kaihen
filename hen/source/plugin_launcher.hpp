@@ -36,6 +36,8 @@
 /// does not step game arming or LayeredFS while ownsGate(), since they use
 /// the same gate and memory channel, and does not call PM then: PM can be
 /// waiting for Loader, and Loader for this thread.
+class PluginSessions;
+
 class PluginLauncher {
   public:
     /// The system program whose policy plugins get (bsdsocket: System Pool,
@@ -85,6 +87,8 @@ class PluginLauncher {
     /// HEN's FS root and FS's SM session. HEN keeps both.
     void setFilesystemRoot(Handle root) { fs_root_ = root; }
     void setServiceManager(Handle session) { sm_session_ = session; }
+    /// The sessions that each plugin is given with its handoff.
+    void setPluginSessions(PluginSessions* sessions) { plugin_sessions_ = sessions; }
 
     /// Starts the thread. On failure the request's handles stay the caller's.
     Result begin(const Request& request);
@@ -172,6 +176,7 @@ class PluginLauncher {
     SmProxy& sm_proxy_;
     Handle fs_root_ = INVALID_HANDLE;
     Handle sm_session_ = INVALID_HANDLE;
+    PluginSessions* plugin_sessions_ = nullptr;
     u64 program_id_ = 0;
     bool busy_ = false;
     Thread thread_ = {};

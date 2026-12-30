@@ -38,6 +38,7 @@ constexpr u64 ReleaseTimeoutNs = 5000000000ull;
 struct ReceivedHandles {
     Handle sm_session = INVALID_HANDLE;
     Handle fs_root = INVALID_HANDLE;
+    Handle hen_session = INVALID_HANDLE;     ///< Client end of HEN's plugin session.
     Handle ready_event = INVALID_HANDLE;     ///< Writable end; the plugin signals it.
     Handle control_session = INVALID_HANDLE; ///< Server end, when the plugin publishes a service.
 };
@@ -57,6 +58,8 @@ struct AdoptReply {
 };
 
 ReceivedHandles g_received;
+/// Borrowed by pluginRuntimeHen, so it outlives the call.
+Service g_hen_service = {};
 bool g_publish_service = false;
 bool g_initialized = false;
 
@@ -65,13 +68,14 @@ void closeReceivedHandles() {
     closeHandle(&g_received.ready_event);
     closeHandle(&g_received.fs_root);
     closeHandle(&g_received.sm_session);
+    closeHandle(&g_received.hen_session);
 }
 
 bool isAdoptHandles(const ounce::CmifRequest& request) {
     const HipcMetadata& meta = request.hipc.meta;
     return request.valid && meta.type == CmifCommandType_Request &&
         request.command_id == PluginStartupCommand_AdoptHandles &&
-        meta.num_copy_handles == 2 && !meta.num_move_handles;
+        meta.num_copy_handles == 3 && !meta.num_move_handles;
 }
 
 /// Creates the events and the control session that the AdoptHandles reply
@@ -119,6 +123,7 @@ Result adoptHandles(void* message, const ounce::CmifRequest& request,
 
     g_received.sm_session = request.hipc.data.copy_handles[0];
     g_received.fs_root = request.hipc.data.copy_handles[1];
+    g_received.hen_session = request.hipc.data.copy_handles[2];
 
     // The kernel passes an INVALID_HANDLE in the copy list through unchanged,
     // so a plugin without a service sends one in the third place.
@@ -263,6 +268,14 @@ Result installReceivedServices() {
 }
 
 } // namespace
+
+Service* pluginRuntimeHen(void) {
+    if (g_received.hen_session == INVALID_HANDLE)
+        return nullptr;
+    serviceCreate(&g_hen_service, g_received.hen_session);
+    g_hen_service.own_handle = false;
+    return &g_hen_service;
+}
 
 Result pluginRuntimeInitialize(Handle* out_ready_event) {
     u64 program_id = 0;

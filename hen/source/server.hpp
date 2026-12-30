@@ -22,6 +22,7 @@
 #include "sm_proxy.hpp"
 #include "layeredfs_controller.hpp"
 #include "plugin_launcher.hpp"
+#include "plugin_sessions.hpp"
 #include "hen_reloader.hpp"
 #include "ro_reloader.hpp"
 #include "config.hpp"
@@ -56,6 +57,7 @@ class HenServer {
     enum class SessionKind {
         Control,  ///< A session on mig:usr.
         Homebrew, ///< A session from CreateHomebrewSession.
+        Plugin,   ///< A plugin's session with HEN, which opens other plugins.
     };
 
     struct SessionRef {
@@ -66,8 +68,8 @@ class HenServer {
     /// The sessions that the loop waits on, and the port before them while
     /// HEN has it.
     struct WaitList {
-        Handle handles[1 + 2 * MaxSessions];
-        SessionRef sessions[1 + 2 * MaxSessions]; ///< sessions[i] for handles[i], except the port.
+        Handle handles[1 + 2 * MaxSessions + PluginSessions::Count];
+        SessionRef sessions[1 + 2 * MaxSessions + PluginSessions::Count]; ///< sessions[i] for handles[i], except the port.
         s32 count;
         s32 port_index; ///< -1 once the port is released.
     };
@@ -227,6 +229,8 @@ class HenServer {
     Handle sessions_[MaxSessions] = {};
     Handle homebrew_sessions_[MaxSessions] = {};
     Handle homebrew_processes_[MaxSessions] = {};
+    /// The plugins' sessions with HEN. The launcher's thread opens them.
+    PluginSessions plugin_sessions_;
     PluginRecord plugins_[HEN_MAX_PLUGINS] = {};
     u32 plugin_count_ = 0;
     /// The folders whose modules games get, each until its homebrew session

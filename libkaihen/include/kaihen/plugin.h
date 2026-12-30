@@ -177,6 +177,10 @@ int pluginRunWithStack(int (*entry)(void* context), void* context,
 /// Closes the services and the handles from the bootstrap.
 void pluginRuntimeExit(void);
 
+/// HEN's session for this plugin, which opens other plugins with henOpenPlugin.
+/// Null when HEN gave none (a plugin built before it). Borrowed: do not close it.
+Service* pluginRuntimeHen(void);
+
 #ifdef __cplusplus
 }
 #endif

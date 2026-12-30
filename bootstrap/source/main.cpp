@@ -351,17 +351,20 @@ static void _launchHandOffToPlugin(LaunchState* args, Handle plugin_handle) {
     Handle control_session = INVALID_HANDLE;
     Handle sm_session = INVALID_HANDLE;
     Handle fs_root = INVALID_HANDLE;
+    Handle plugin_hen = INVALID_HANDLE;
     Service hen = {};
 
     serviceCreate(&hen, args->hen_session);
     args->result = henCreateServiceManagerSession(&hen, &sm_session);
     if (R_SUCCEEDED(args->result))
         args->result = henCloneFilesystemRoot(&hen, &fs_root);
+    if (R_SUCCEEDED(args->result))
+        args->result = henCreatePluginSession(&hen, &plugin_hen);
     
     if (R_SUCCEEDED(args->result)) {
         Service service = {};
         serviceCreate(&service, plugin_handle);
-        args->result = pluginAdoptHandles(&service, sm_session, fs_root,
+        args->result = pluginAdoptHandles(&service, sm_session, fs_root, plugin_hen,
                                           &release_write, &ready_read,
                                           &control_session);
     }
@@ -372,6 +375,9 @@ static void _launchHandOffToPlugin(LaunchState* args, Handle plugin_handle) {
     
     if (fs_root != INVALID_HANDLE)
         svcCloseHandle(fs_root);
+
+    if (plugin_hen != INVALID_HANDLE)
+        svcCloseHandle(plugin_hen);
     
     svcCloseHandle(plugin_handle);
     if (R_FAILED(args->result))
