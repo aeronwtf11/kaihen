@@ -30,6 +30,7 @@
 
 #include "romfs_compose.hpp"
 #include "romfs_list.hpp"
+#include "romfs_preflight.hpp"
 
 namespace {
 
@@ -416,6 +417,39 @@ void checkImageMerge(const std::map<std::string, std::string>& game_files,
     assert(walked_files.size() == expected.size());
 }
 
+// Two synthetic editions can share obvious assets while differing in a
+// required replacement. The composer intentionally permits additions, so
+// preflight must check the original base rather than the composed image.
+void checkRequiredPaths() {
+    using LayeredFs::RequiredPathStatus;
+    using LayeredFs::checkRequiredPath;
+    auto first = buildRomfs({{"/Text/dialog.bin", "old"},
+                             {"/Font/standard.bin", "a"}}, 3, 5);
+    auto second = buildRomfs({{"/Text/dialog.bin", "old"},
+                              {"/Font/edition.bin", "b"},
+                              {"/empty.bin", ""}}, 3, 5);
+    const RomfsReader a = {&first, first.size(), readImage};
+    const RomfsReader b = {&second, second.size(), readImage};
+    assert(checkRequiredPath(a, "/Text/dialog.bin") == RequiredPathStatus::Present);
+    assert(checkRequiredPath(a, "/Font/edition.bin") == RequiredPathStatus::Missing);
+    assert(checkRequiredPath(b, "/Font/edition.bin") == RequiredPathStatus::Present);
+    assert(checkRequiredPath(b, "/empty.bin") == RequiredPathStatus::Present);
+    assert(checkRequiredPath(b, "/Font") == RequiredPathStatus::Missing);
+    assert(checkRequiredPath(b, "/Font/Edition.bin") == RequiredPathStatus::Missing);
+    for (const char* path : {"", "/", "relative", "/Font/", "/Font//x",
+                             "/Font/../x", "/Font/./x", "/Font/\\x", "/a\nb"})
+        assert(checkRequiredPath(b, path) == RequiredPathStatus::InvalidPath);
+    auto corrupt = second;
+    put64(corrupt, 0, 0);
+    const RomfsReader bad = {&corrupt, corrupt.size(), readImage};
+    assert(checkRequiredPath(bad, "/Font/edition.bin") ==
+           RequiredPathStatus::InvalidRomfs);
+    const auto failingRead = [](void*, uint64_t, void*, size_t) -> int { return 7; };
+    const RomfsReader failed = {nullptr, second.size(), failingRead};
+    assert(checkRequiredPath(failed, "/Font/edition.bin") ==
+           RequiredPathStatus::ReadFailed);
+}
+
 /// An image whose first root file names itself as its sibling must be
 /// refused, not listed forever.
 void checkLoopingImage() {
@@ -549,6 +583,7 @@ int main() {
                      {"/loose-only.bin", content("loose", 7)}});
     checkImageMerge(base, many, {});
     checkLoopingImage();
+    checkRequiredPaths();
 
     using LayeredFs::ComposeStatus;
     assert(composeStatus(base, {{"/Banc", "x"}}) == ComposeStatus::InvalidInput);

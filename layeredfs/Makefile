@@ -128,9 +128,14 @@ build/romfs-mount-plan.a64.o: romfs_mount_plan.cpp \
 build/romfs-path.host.o: romfs_path.c romfs_path.h | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -c $< -o $@
 
+# Optional host-only diagnostic for mod authors.
+build/romfs-preflight: romfs_preflight.cpp romfs_preflight.hpp \
+                       build/romfs-path.host.o | build
+	$(CXX) $(CXXFLAGS) romfs_preflight.cpp build/romfs-path.host.o -o $@
+
 build/romfs-compose-test: romfs_compose.cpp romfs_compose.hpp \
                           romfs_list.cpp romfs_list.hpp \
-                          romfs_compose_test.cpp resident_package.cpp \
+                          romfs_preflight.hpp romfs_compose_test.cpp resident_package.cpp \
                           resident_package.hpp build/romfs-path.host.o | build
 	$(CXX) $(CXXFLAGS) romfs_compose.cpp romfs_list.cpp romfs_compose_test.cpp \
 	    resident_package.cpp build/romfs-path.host.o -o $@

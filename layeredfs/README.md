@@ -271,3 +271,27 @@ resident (`build/builtin-tail.bin`) and the mapped image
 
 `make test` builds and runs the host tests. Run them from this folder:
 `tail-image-test` reads the built images from `build/`.
+
+
+### Checking a base image before installing a mod
+
+A file that a mod intends to replace can be absent from the selected base
+image, for example when different editions contain different resource trees
+(see issue #51). The composer normally accepts new paths, so successful
+composition alone does not establish that the mod matches the selected base.
+
+For an already available, readable RomFS image of your own assets, the host
+diagnostic checks only the paths you explicitly require to exist:
+
+```sh
+make build/romfs-preflight
+./build/romfs-preflight base.romfs /Text/dialog.bin /Font/edition.bin
+```
+
+Exit status 0 means every requested file exists; 1 means at least one is
+absent; 2 means invalid input, unreadable metadata, or a malformed image.
+Do not list paths which are intentionally new. The diagnostic reads metadata
+only, does not extract files, and does not change the image or console.
+Presence is necessary for a required replacement but does not check game
+versions, resource dependencies, or actual runtime storage selection.
+It does not add support for additional storage types or resolve #51 by itself.
